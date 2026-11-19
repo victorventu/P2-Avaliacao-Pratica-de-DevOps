@@ -1,0 +1,79 @@
+---
+- name: Preparar as duas VMs
+  hosts: all
+  become: true
+  tasks:
+    - name: Aguardar o cloud-init terminar (instala o Docker)
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Garantir que o Docker está ativo
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+- name: Implantar VM2 - API Node.js + MySQL
+  hosts: api
+  become: true
+  tasks:
+    - name: Criar diretório da API
+      ansible.builtin.file:
+        path: /opt/api
+        state: directory
+        mode: "0755"
+
+    - name: Copiar arquivos da API
+      ansible.builtin.copy:
+        src: ../api/
+        dest: /opt/api/
+
+    - name: Subir API e MySQL com docker compose
+      ansible.builtin.command: docker compose up -d --build
+      args:
+        chdir: /opt/api
+
+    - name: Aguardar a API responder
+      ansible.builtin.uri:
+        url: http://localhost:3000/livros
+        status_code: 200
+      register: api_ok
+      retries: 30
+      delay: 5
+      until: api_ok.status == 200
+
+- name: Implantar VM1 - aplicação web
+  hosts: web
+  become: true
+  tasks:
+    - name: Criar diretório da aplicação
+      ansible.builtin.file:
+        path: /opt/app
+        state: directory
+        mode: "0755"
+
+    - name: Copiar arquivos da aplicação web
+      ansible.builtin.copy:
+        src: ../app/
+        dest: /opt/app/
+
+    - name: Construir a imagem do servidor web
+      ansible.builtin.command: docker build -t livraria-web /opt/app
+
+    - name: Remover contêiner antigo (se existir)
+      ansible.builtin.command: docker rm -f livraria-web
+      failed_when: false
+      changed_when: false
+
+    - name: Executar o contêiner web na porta 80
+      ansible.builtin.command: >
+        docker run -d --name livraria-web --restart unless-stopped -p 80:80 livraria-web
+
+    - name: Verificar se a página está no ar
+      ansible.builtin.uri:
+        url: http://localhost/
+        status_code: 200
+      register: web_ok
+      retries: 10
+      delay: 3
+      until: web_ok.status == 200

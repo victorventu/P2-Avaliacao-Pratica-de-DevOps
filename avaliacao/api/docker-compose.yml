@@ -1,0 +1,36 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: livraria-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: livraria
+      MYSQL_USER: livraria
+      MYSQL_PASSWORD: livraria123
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot123"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    container_name: livraria-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_USER: livraria
+      DB_PASSWORD: livraria123
+      DB_NAME: livraria
+      CORS_ORIGIN: http://192.168.122.71
+    ports:
+      - "3000:3000"
+
+volumes:
+  mysql_data:
